@@ -17,6 +17,8 @@ class ChatListScreen extends StatelessWidget {
         return '[图片]';
       case MessageType.voice:
         return '[语音]';
+      case MessageType.video:
+        return '[视频]';
       case MessageType.text:
         return m.content;
     }

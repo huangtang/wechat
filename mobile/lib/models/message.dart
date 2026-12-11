@@ -1,6 +1,6 @@
 import 'user.dart';
 
-enum MessageType { text, image, voice }
+enum MessageType { text, image, voice, video }
 
 MessageType messageTypeFrom(String raw) {
   switch (raw) {
@@ -8,6 +8,8 @@ MessageType messageTypeFrom(String raw) {
       return MessageType.image;
     case 'voice':
       return MessageType.voice;
+    case 'video':
+      return MessageType.video;
     default:
       return MessageType.text;
   }
@@ -19,6 +21,8 @@ String messageTypeTo(MessageType type) {
       return 'image';
     case MessageType.voice:
       return 'voice';
+    case MessageType.video:
+      return 'video';
     case MessageType.text:
       return 'text';
   }

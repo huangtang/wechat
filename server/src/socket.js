@@ -63,7 +63,7 @@ function setupSocket(io) {
           ack?.({ ok: false, error: '消息无效' });
           return;
         }
-        if (!['text', 'image', 'voice'].includes(type)) {
+        if (!['text', 'image', 'voice', 'video'].includes(type)) {
           ack?.({ ok: false, error: '不支持的消息类型' });
           return;
         }

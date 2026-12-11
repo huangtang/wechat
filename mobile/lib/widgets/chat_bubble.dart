@@ -3,6 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../models/message.dart';
+import '../screens/video_player_screen.dart';
 import '../theme.dart';
 
 class ChatBubble extends StatefulWidget {
@@ -45,6 +46,13 @@ class _ChatBubbleState extends State<ChatBubble> {
     });
   }
 
+  void _openVideo() {
+    final url = widget.resolveUrl(widget.message.content);
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => VideoPlayerScreen(url: url)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bg = widget.isSelf ? WeChatColors.bubbleSelf : WeChatColors.bubblePeer;
@@ -55,6 +63,9 @@ class _ChatBubbleState extends State<ChatBubble> {
       bottomLeft: Radius.circular(widget.isSelf ? 8 : 2),
       bottomRight: Radius.circular(widget.isSelf ? 2 : 8),
     );
+
+    final isMedia = widget.message.type == MessageType.image ||
+        widget.message.type == MessageType.video;
 
     Widget child;
     switch (widget.message.type) {
@@ -77,6 +88,36 @@ class _ChatBubbleState extends State<ChatBubble> {
               child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
             ),
             errorWidget: (_, __, ___) => const Icon(Icons.broken_image),
+          ),
+        );
+        break;
+      case MessageType.video:
+        final secs = widget.message.durationMs == null
+            ? null
+            : ((widget.message.durationMs!) / 1000).ceil();
+        child = InkWell(
+          onTap: _openVideo,
+          child: Container(
+            width: 180,
+            height: 120,
+            decoration: BoxDecoration(
+              color: Colors.black87,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                const Icon(Icons.play_circle_fill, color: Colors.white, size: 48),
+                Positioned(
+                  left: 8,
+                  bottom: 6,
+                  child: Text(
+                    secs == null ? '视频' : '视频 $secs"',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
         break;
@@ -108,7 +149,7 @@ class _ChatBubbleState extends State<ChatBubble> {
             constraints: BoxConstraints(
               maxWidth: MediaQuery.of(context).size.width * 0.72,
             ),
-            padding: widget.message.type == MessageType.image
+            padding: isMedia
                 ? const EdgeInsets.all(3)
                 : const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(color: bg, borderRadius: radius),

@@ -81,9 +81,36 @@ function listConversations(userId) {
   });
 }
 
+/** Sync inbox messages received while offline / disconnected. */
+function syncInbox(userId, { afterId = 0, limit = 200 } = {}) {
+  const lim = Math.min(Math.max(Number(limit) || 200, 1), 500);
+  const after = Number(afterId) || 0;
+  const rows = db
+    .prepare(
+      `SELECT * FROM messages
+       WHERE to_id = ? AND id > ?
+       ORDER BY id ASC
+       LIMIT ?`
+    )
+    .all(userId, after, lim);
+  return rows.map(serializeMessage);
+}
+
+function maxMessageIdForUser(userId) {
+  const row = db
+    .prepare(
+      `SELECT MAX(id) AS max_id FROM messages
+       WHERE from_id = ? OR to_id = ?`
+    )
+    .get(userId, userId);
+  return row?.max_id || 0;
+}
+
 module.exports = {
   createMessage,
   getById,
   listConversation,
   listConversations,
+  syncInbox,
+  maxMessageIdForUser,
 };

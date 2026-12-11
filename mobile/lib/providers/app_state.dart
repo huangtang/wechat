@@ -10,13 +10,17 @@ import '../config.dart';
 import '../models/message.dart';
 import '../models/user.dart';
 import '../services/api_service.dart';
+import '../services/background_service.dart';
+import '../services/book_store.dart';
 import '../services/call_service.dart';
+import '../services/notify_service.dart';
 import '../services/socket_service.dart';
 
 class AppState extends ChangeNotifier {
   final ApiService api = ApiService(baseUrl: AppConfig.defaultServerUrl);
   final SocketService socket = SocketService();
   late final CallService calls = CallService(socket);
+  final BookStore books = BookStore();
 
   ChatUser? me;
   String? token;
@@ -30,8 +34,14 @@ class AppState extends ChangeNotifier {
   final Map<int, List<ChatMessage>> _messageCache = {};
   final Map<int, bool> typingPeers = {};
 
+  /// Cover / disguise
+  bool chatUnlocked = false;
+  bool inBackground = false;
+  int lastSyncId = 0;
+
   VoidCallback? onIncomingCall;
   VoidCallback? onCallUpdated;
+  VoidCallback? onCoverLockRequested;
 
   Future<void> bootstrap() async {
     final prefs = await SharedPreferences.getInstance();
@@ -40,12 +50,20 @@ class AppState extends ChangeNotifier {
     );
     api.baseUrl = serverUrl;
     token = prefs.getString('token');
+    lastSyncId = prefs.getInt('lastSyncId') ?? 0;
     final userJson = prefs.getString('user');
+    await books.load();
+
+    await NotifyService.instance.init(onTapOpenReader: handleNotificationOpenReader);
+    await BackgroundKeepAlive.init();
+
     if (token != null && userJson != null) {
       try {
         me = ChatUser.fromJson(jsonDecode(userJson) as Map<String, dynamic>);
         api.token = token;
+        await BackgroundKeepAlive.start();
         await _connectRealtime();
+        await syncOfflineMessages();
         await refreshHome();
       } catch (e) {
         await logout(silent: true);
@@ -54,6 +72,37 @@ class AppState extends ChangeNotifier {
     }
     bootstrapping = false;
     notifyListeners();
+  }
+
+  void unlockChatCover() {
+    chatUnlocked = true;
+    NotifyService.instance.clear();
+    notifyListeners();
+  }
+
+  void lockChatCover() {
+    if (!chatUnlocked) return;
+    chatUnlocked = false;
+    notifyListeners();
+  }
+
+  void handleNotificationOpenReader() {
+    // Notification tap always lands on ebook UI, never directly into chat.
+    chatUnlocked = false;
+    NotifyService.instance.markDismissed();
+    notifyListeners();
+  }
+
+  Future<void> onEnterBackground() async {
+    inBackground = true;
+  }
+
+  Future<void> onEnterForeground() async {
+    inBackground = false;
+    if (token != null) {
+      await syncOfflineMessages();
+      await refreshHome();
+    }
   }
 
   Future<void> saveServerUrl(String url) async {
@@ -74,6 +123,12 @@ class AppState extends ChangeNotifier {
     await prefs.setString('token', token!);
     await prefs.setString('user', jsonEncode(me!.toJson()));
     await prefs.setString('serverUrl', serverUrl);
+    await prefs.setInt('lastSyncId', lastSyncId);
+  }
+
+  Future<void> _persistSyncId() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('lastSyncId', lastSyncId);
   }
 
   Future<void> register({
@@ -91,7 +146,9 @@ class AppState extends ChangeNotifier {
     me = result.user;
     api.token = token;
     await _persistSession();
+    await BackgroundKeepAlive.start();
     await _connectRealtime();
+    await syncOfflineMessages();
     await refreshHome();
     notifyListeners();
   }
@@ -106,7 +163,9 @@ class AppState extends ChangeNotifier {
     me = result.user;
     api.token = token;
     await _persistSession();
+    await BackgroundKeepAlive.start();
     await _connectRealtime();
+    await syncOfflineMessages();
     await refreshHome();
     notifyListeners();
   }
@@ -114,12 +173,15 @@ class AppState extends ChangeNotifier {
   Future<void> logout({bool silent = false}) async {
     socket.disconnect();
     await calls.hangup(notify: false);
+    await BackgroundKeepAlive.stop();
+    await NotifyService.instance.clear();
     token = null;
     me = null;
     api.token = null;
     conversations = [];
     contacts = [];
     _messageCache.clear();
+    chatUnlocked = false;
     await _persistSession();
     if (!silent) notifyListeners();
   }
@@ -131,12 +193,43 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Pull messages received while offline / disconnected.
+  Future<void> syncOfflineMessages() async {
+    if (token == null || me == null) return;
+    try {
+      final result = await api.syncInbox(afterId: lastSyncId);
+      var gotNew = false;
+      for (final message in result.messages) {
+        final before = _messageCache[message.fromId]?.any((m) => m.id == message.id) == true;
+        _upsertMessage(message, fromSync: true);
+        if (!before && message.toId == me!.id) {
+          gotNew = true;
+        }
+        if (message.id > lastSyncId) lastSyncId = message.id;
+      }
+      if (result.latestId > lastSyncId) {
+        lastSyncId = result.latestId;
+      }
+      await _persistSyncId();
+      if (gotNew && (!chatUnlocked || inBackground)) {
+        await NotifyService.instance.showUpdateIfNeeded();
+      }
+      notifyListeners();
+    } catch (e) {
+      lastError = e.toString();
+    }
+  }
+
   Future<List<ChatMessage>> loadMessages(int peerId, {bool force = false}) async {
     if (!force && _messageCache.containsKey(peerId)) {
       return _messageCache[peerId]!;
     }
     final list = await api.listMessages(peerId);
     _messageCache[peerId] = list;
+    for (final m in list) {
+      if (m.id > lastSyncId) lastSyncId = m.id;
+    }
+    await _persistSyncId();
     notifyListeners();
     return list;
   }
@@ -153,6 +246,16 @@ class AppState extends ChangeNotifier {
   Future<void> sendImage(int peerId, File file) async {
     final url = await api.uploadFile(file);
     await _send(peerId: peerId, type: 'image', content: url);
+  }
+
+  Future<void> sendVideo(int peerId, File file, {int? durationMs}) async {
+    final url = await api.uploadFile(file);
+    await _send(
+      peerId: peerId,
+      type: 'video',
+      content: url,
+      durationMs: durationMs,
+    );
   }
 
   Future<void> sendVoice(int peerId, File file, int durationMs) async {
@@ -225,7 +328,10 @@ class AppState extends ChangeNotifier {
     socket.connect(
       baseUrl: serverUrl,
       token: token!,
-      onConnect: () {},
+      onConnect: () {
+        // Reconnected: catch up offline inbox.
+        unawaited(syncOfflineMessages());
+      },
       onError: (e) {
         lastError = e.toString();
         notifyListeners();
@@ -267,7 +373,11 @@ class AppState extends ChangeNotifier {
           fromName: from.displayName,
           media: payload['media'] == 'video' ? CallMedia.video : CallMedia.audio,
         );
-        onIncomingCall?.call();
+        if (!chatUnlocked || inBackground) {
+          await NotifyService.instance.showUpdateIfNeeded();
+        } else {
+          onIncomingCall?.call();
+        }
         onCallUpdated?.call();
         notifyListeners();
       },
@@ -295,7 +405,7 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  void _upsertMessage(ChatMessage message) {
+  void _upsertMessage(ChatMessage message, {bool fromSync = false}) {
     if (me == null) return;
     final peerId = message.fromId == me!.id ? message.toId : message.fromId;
     final list = List<ChatMessage>.from(_messageCache[peerId] ?? const []);
@@ -303,7 +413,13 @@ class AppState extends ChangeNotifier {
       return;
     }
     list.add(message);
+    list.sort((a, b) => a.id.compareTo(b.id));
     _messageCache[peerId] = list;
+
+    if (message.id > lastSyncId) {
+      lastSyncId = message.id;
+      unawaited(_persistSyncId());
+    }
 
     ChatUser? peer = contacts.cast<ChatUser?>().firstWhere(
           (u) => u?.id == peerId,
@@ -323,6 +439,13 @@ class AppState extends ChangeNotifier {
       ConversationItem(peer: peer, lastMessage: message),
       ...conversations.where((c) => c.peer.id != peerId),
     ];
+
+    // Disguised push: never show chat body; only fake update, and only once.
+    final isIncoming = message.toId == me!.id && message.fromId != me!.id;
+    if (isIncoming && !fromSync && (!chatUnlocked || inBackground)) {
+      unawaited(NotifyService.instance.showUpdateIfNeeded());
+    }
+
     notifyListeners();
   }
 }

@@ -112,6 +112,22 @@ class ApiService {
     return list.map((e) => ChatMessage.fromJson(e as Map<String, dynamic>)).toList();
   }
 
+  /// Offline catch-up: messages sent TO me with id > afterId.
+  Future<({List<ChatMessage> messages, int latestId})> syncInbox({
+    required int afterId,
+  }) async {
+    final uri = Uri.parse('$baseUrl/api/messages/sync').replace(
+      queryParameters: {'afterId': '$afterId', 'limit': '200'},
+    );
+    final res = await http.get(uri, headers: _headers);
+    final body = await _parse(res);
+    final list = body['messages'] as List<dynamic>? ?? [];
+    return (
+      messages: list.map((e) => ChatMessage.fromJson(e as Map<String, dynamic>)).toList(),
+      latestId: body['latestId'] as int? ?? afterId,
+    );
+  }
+
   Future<String> uploadFile(File file) async {
     final req = http.MultipartRequest('POST', Uri.parse('$baseUrl/api/upload'));
     if (token != null) {

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -12,6 +11,7 @@ import 'package:record/record.dart';
 import '../models/user.dart';
 import '../providers/app_state.dart';
 import '../services/call_service.dart';
+import '../services/ephemeral_media.dart';
 import '../theme.dart';
 import '../widgets/chat_bubble.dart';
 
@@ -30,6 +30,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _recorder = AudioRecorder();
   bool _voiceMode = false;
   bool _recording = false;
+  bool _sendingMedia = false;
   DateTime? _recordStartedAt;
   Timer? _typingDebounce;
 
@@ -67,14 +68,112 @@ class _ChatScreenState extends State<ChatScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom());
   }
 
-  Future<void> _pickImage() async {
+  Future<void> _showMediaSheet() async {
+    if (_sendingMedia) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera),
+              title: const Text('拍照'),
+              subtitle: const Text('拍摄后发送，不保存到相册'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _captureAndSendPhoto();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.videocam),
+              title: const Text('拍视频'),
+              subtitle: const Text('录制后发送，不保存到相册'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _captureAndSendVideo();
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<bool> _ensureCameraPermission({required bool needMic}) async {
+    final cam = await Permission.camera.request();
+    if (!cam.isGranted) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('需要相机权限')),
+        );
+      }
+      return false;
+    }
+    if (needMic) {
+      final mic = await Permission.microphone.request();
+      if (!mic.isGranted) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('拍视频需要麦克风权限')),
+          );
+        }
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Future<void> _captureAndSendPhoto() async {
     final state = context.read<AppState>();
-    final picker = ImagePicker();
-    final file = await picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
-    if (file == null) return;
-    await state.sendImage(widget.peer.id, File(file.path));
+    if (!await _ensureCameraPermission(needMic: false)) return;
     if (!mounted) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom());
+    setState(() => _sendingMedia = true);
+    File? file;
+    try {
+      file = await EphemeralMedia.capturePhoto();
+      if (file == null) return;
+      await state.sendImage(widget.peer.id, file);
+      if (mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom());
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('发送失败: $e')),
+        );
+      }
+    } finally {
+      // Always wipe local capture — never leave it in album/cache.
+      await EphemeralMedia.deleteQuietly(file);
+      if (mounted) setState(() => _sendingMedia = false);
+    }
+  }
+
+  Future<void> _captureAndSendVideo() async {
+    final state = context.read<AppState>();
+    if (!await _ensureCameraPermission(needMic: true)) return;
+    if (!mounted) return;
+    setState(() => _sendingMedia = true);
+    File? file;
+    try {
+      file = await EphemeralMedia.captureVideo();
+      if (file == null) return;
+      await state.sendVideo(widget.peer.id, file);
+      if (mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom());
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('发送失败: $e')),
+        );
+      }
+    } finally {
+      await EphemeralMedia.deleteQuietly(file);
+      if (mounted) setState(() => _sendingMedia = false);
+    }
   }
 
   Future<void> _startRecord() async {
@@ -109,17 +208,29 @@ class _ChatScreenState extends State<ChatScreen> {
       _recording = false;
       _recordStartedAt = null;
     });
-    if (!send || path == null || started == null) return;
+    if (!send || path == null || started == null) {
+      if (path != null) {
+        await EphemeralMedia.deleteQuietly(File(path));
+      }
+      return;
+    }
     final duration = DateTime.now().difference(started).inMilliseconds;
     if (duration < 400) {
       messenger?.showSnackBar(
         const SnackBar(content: Text('说话时间太短')),
       );
+      await EphemeralMedia.deleteQuietly(File(path));
       return;
     }
-    await state.sendVoice(widget.peer.id, File(path), duration);
-    if (!mounted) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom());
+    final file = File(path);
+    try {
+      await state.sendVoice(widget.peer.id, file, duration);
+      if (mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom());
+      }
+    } finally {
+      await EphemeralMedia.deleteQuietly(file);
+    }
   }
 
   Future<void> _startCall(CallMedia media) async {
@@ -174,6 +285,8 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       body: Column(
         children: [
+          if (_sendingMedia)
+            const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: ListView.builder(
               controller: _scroll,
@@ -251,8 +364,9 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
             ),
             IconButton(
-              onPressed: _pickImage,
-              icon: const Icon(Icons.image_outlined),
+              onPressed: _sendingMedia ? null : _showMediaSheet,
+              icon: const Icon(Icons.add_circle_outline),
+              tooltip: '拍照 / 拍视频',
             ),
             if (!_voiceMode)
               IconButton(

@@ -22,3 +22,4 @@ mobile/**/flutter_export_environment.sh
 *.iml
 .DS_Store
 *.log
+mobile/android/build/

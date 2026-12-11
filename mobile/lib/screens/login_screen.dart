@@ -6,7 +6,9 @@ import '../theme.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final bool embeddedInCover;
+
+  const LoginScreen({super.key, this.embeddedInCover = false});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -76,7 +78,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 18),
             const Center(
               child: Text(
-                '微聊 MicroChat',
+                '账号登录',
                 style: TextStyle(
                   fontSize: 26,
                   fontWeight: FontWeight.w700,
@@ -87,7 +89,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 8),
             const Center(
               child: Text(
-                '文字 · 语音 · 视频，操作参考微信',
+                '登录后可使用消息功能',
                 style: TextStyle(color: WeChatColors.textSecondary),
               ),
             ),

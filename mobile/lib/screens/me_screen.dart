@@ -55,6 +55,14 @@ class MeScreen extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: ElevatedButton(
+              onPressed: () => state.lockChatCover(),
+              child: const Text('返回书架'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: WeChatColors.danger),
               onPressed: () => state.logout(),
               child: const Text('退出登录'),
