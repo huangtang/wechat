@@ -111,7 +111,7 @@ class _LoginScreenState extends State<LoginScreen> {
               controller: _server,
               decoration: const InputDecoration(
                 hintText: '服务器地址',
-                helperText: '例如 http://3.41.214.76:3080',
+                helperText: '例如 http://110.40.155.43:3080',
               ),
             ),
             if (_error != null) ...[
