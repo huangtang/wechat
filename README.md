@@ -12,7 +12,18 @@
   - 长按说话发语音、相册发图
   - 顶部语音/视频通话（WebRTC + 公网 STUN）
 
-## 本机部署服务端
+## 在你的 Windows 电脑上跑服务端（推荐）
+
+详细步骤见 [`deploy/WINDOWS.md`](deploy/WINDOWS.md)。
+
+简要：
+
+1. Windows 安装 Node.js 18+
+2. 双击 `deploy\start.bat`（或运行 `deploy\start.ps1`）
+3. 浏览器打开 http://127.0.0.1:3080/api/health 确认成功
+4. 手机与电脑同一 Wi‑Fi，登录页填 `http://<你的电脑局域网IP>:3080`
+
+## Linux / Mac 部署
 
 ```bash
 cd server
@@ -21,25 +32,7 @@ npm run seed   # 可选：alice / bob / carol，密码 1234
 npm start      # 默认 0.0.0.0:3080
 ```
 
-或使用脚本：
-
-```bash
-bash deploy/start.sh
-```
-
-健康检查：
-
-```bash
-curl http://127.0.0.1:3080/api/health
-```
-
-本机监听：`http://0.0.0.0:3080`。手机要连上，需要：
-
-1. 云主机 / 防火墙放行入站 **TCP 3080**，或  
-2. 同局域网用内网 IP，或  
-3. 临时隧道：`cloudflared tunnel --url http://127.0.0.1:3080`，把输出的 `https://*.trycloudflare.com` 填进 App 登录页。
-
-服务端已在本机用 `node src/index.js` 跑起来（端口 3080）。
+或：`bash deploy/start.sh`
 
 ## Flutter 客户端
 
