@@ -26,8 +26,10 @@ set JWT_SECRET=micro-chat-change-me-in-production
 
 echo.
 echo MicroChat server starting on http://0.0.0.0:3080
-echo On this PC open: http://127.0.0.1:3080/api/health
-echo Phone must use this PC LAN IP, e.g. http://192.168.x.x:3080
+echo Local check : http://127.0.0.1:3080/api/health
+echo Public check: http://110.40.155.43:3080/api/health
+echo App login URL: http://110.40.155.43:3080
+echo Keep this window open while the server is running.
 echo.
 node src\index.js
 pause
