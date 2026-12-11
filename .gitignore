@@ -1,0 +1,24 @@
+# Node
+server/node_modules/
+server/data/
+server/uploads/
+server/*.log
+server/.env
+
+# Flutter
+mobile/.dart_tool/
+mobile/.packages
+mobile/.pub-cache/
+mobile/.pub/
+mobile/build/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/**/Generated.xcconfig
+mobile/**/flutter_export_environment.sh
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+*.log
